@@ -1,0 +1,680 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage:
+  scripts/meeting-problem "problem title"
+  scripts/meeting-problem --dir problems/YYYY-MM-DD-problem-title --title "problem title"
+  scripts/meeting-problem "problem title" --constraint "constraint text"
+
+Purpose:
+  Create or refresh a meeting-ready problem pack from an opening problem statement.
+  The script writes all numbered files immediately so you can start thinking fast,
+  then rerun it after new constraints appear during the meeting.
+
+Options:
+  --dir PATH                Reuse an existing problem directory
+  --title TEXT              Explicit problem title when refreshing an existing directory
+  --constraint TEXT         Append one constraint before regenerating
+  -h, --help                Show this help
+EOF
+}
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PROBLEMS_DIR="$ROOT_DIR/problems"
+
+title=""
+target_dir=""
+declare -a cli_constraints=()
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --dir)
+      target_dir="${2:-}"
+      shift 2
+      ;;
+    --title)
+      title="${2:-}"
+      shift 2
+      ;;
+    --constraint)
+      cli_constraints+=("${2:-}")
+      shift 2
+      ;;
+    *)
+      if [[ -z "$title" ]]; then
+        title="$1"
+      else
+        title="$title $1"
+      fi
+      shift
+      ;;
+  esac
+done
+
+if [[ -z "$target_dir" && -z "$title" ]]; then
+  usage >&2
+  exit 1
+fi
+
+slugify() {
+  printf '%s' "$1" \
+    | tr '[:upper:]' '[:lower:]' \
+    | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//; s/-+/-/g'
+}
+
+if [[ -z "$target_dir" ]]; then
+  slug="$(slugify "$title")"
+  if [[ -z "$slug" ]]; then
+    echo "Error: problem title must contain letters or numbers." >&2
+    exit 1
+  fi
+  target_dir="$PROBLEMS_DIR/$(date +%F)-$slug"
+fi
+
+mkdir -p "$target_dir/assets"
+
+title_file="$target_dir/.problem-title"
+constraints_file="$target_dir/constraints.md"
+
+if [[ -z "$title" && -f "$title_file" ]]; then
+  title="$(cat "$title_file")"
+fi
+
+if [[ -z "$title" ]]; then
+  echo "Error: title is required when no saved title exists." >&2
+  exit 1
+fi
+
+printf '%s\n' "$title" > "$title_file"
+
+if [[ ! -f "$constraints_file" ]]; then
+  cat > "$constraints_file" <<'EOF'
+# Constraints
+
+- none captured yet; add bullets here as the meeting continues
+EOF
+fi
+
+append_constraint() {
+  local text="$1"
+  [[ -z "$text" ]] && return 0
+
+  if grep -Fqx -- "- $text" "$constraints_file"; then
+    return 0
+  fi
+
+  if grep -Fqx -- "- none captured yet; add bullets here as the meeting continues" "$constraints_file"; then
+    perl -0pi -e 's/- none captured yet; add bullets here as the meeting continues\n?//' "$constraints_file"
+  fi
+
+  printf '%s\n' "- $text" >> "$constraints_file"
+}
+
+for item in "${cli_constraints[@]}"; do
+  append_constraint "$item"
+done
+
+load_constraints() {
+  mapfile -t constraints < <(sed -n 's/^- //p' "$constraints_file")
+}
+
+load_constraints
+
+render_constraints() {
+  if [[ ${#constraints[@]} -eq 0 ]]; then
+    printf '%s\n' "- none captured yet; capture tradeoffs as the meeting continues"
+    return
+  fi
+
+  printf '%s\n' "${constraints[@]}" | sed 's/^/- /'
+}
+
+render_constraint_sentence() {
+  if [[ ${#constraints[@]} -eq 0 ]]; then
+    printf '%s' "No explicit constraints have been captured yet, so the current draft should be treated as a first-pass working model."
+    return
+  fi
+
+  local first=1
+  local item
+  for item in "${constraints[@]}"; do
+    if [[ $first -eq 1 ]]; then
+      printf '%s' "$item"
+      first=0
+    else
+      printf '; %s' "$item"
+    fi
+  done
+  printf '.'
+}
+
+domain="generic"
+normalized_title="$(printf '%s' "$title" | tr '[:upper:]' '[:lower:]')"
+if [[ "$normalized_title" == *"shopper"* || "$normalized_title" == *"store"* || "$normalized_title" == *"staff"* || "$normalized_title" == *"coverage"* || "$normalized_title" == *"allocation"* ]]; then
+  domain="shopper-staffing"
+fi
+
+staff_singular="shopper"
+staff_plural="shoppers"
+if [[ "$normalized_title" == *"driver"* || "$normalized_title" == *"delivery"* || "$normalized_title" == *"courier"* ]]; then
+  staff_singular="driver"
+  staff_plural="drivers"
+fi
+
+write_common_context_note() {
+  cat <<EOF
+Current known constraints:
+
+$(render_constraints)
+EOF
+}
+
+write_generic_pack() {
+  cat > "$target_dir/00-next-step-prediction.md" <<EOF
+# Next Step Prediction
+
+## Best Guess
+
+The fastest useful move for "$title" is to turn the opening concern into a decision-ready draft now, then tighten it each time a new constraint appears.
+
+## Why This Is The Right Starting Move
+
+- meetings move faster when the first draft exists early
+- partial structure is better than waiting for perfect certainty
+- each new fact can be used to sharpen tradeoffs instead of restarting from zero
+
+## Assumptions Behind This Draft
+
+- the problem is real enough to deserve immediate structure
+- the initial statement is incomplete but directionally useful
+- the group will discover constraints during discussion, not before it
+
+## What To Do When New Information Appears
+
+- add the new constraint to constraints.md
+- rerun the meeting generator
+- compare what changed in the options, risks, and next steps
+EOF
+
+  cat > "$target_dir/01-data-needed.md" <<EOF
+# Data Needed
+
+## Core Facts
+
+- where "$title" shows up most clearly
+- how often it happens
+- who is affected first and worst
+- what outcome the meeting must decide
+
+## Constraint Facts
+
+$(render_constraints)
+
+## Diagnostic Questions
+
+- What is causing the gap between the current state and the desired state?
+- Which missing facts would change the decision, not just make us feel safer?
+- Which assumptions are currently carrying too much weight?
+- What can be tested quickly before a larger commitment is made?
+EOF
+
+  cat > "$target_dir/02-problem.md" <<EOF
+# Problem
+
+## Problem
+
+We are starting with "$title". The visible issue is already important enough to discuss, but the meeting will likely surface additional facts that change what the best response looks like. This draft is meant to create a fast shared model, not a final answer.
+
+## Goal
+
+Reach a practical direction that improves the situation while staying inside the real constraints of the meeting.
+
+## Constraints
+
+$(render_constraints)
+
+## Assumptions
+
+- the opening problem statement is directionally correct
+- the current understanding will improve as constraints become more explicit
+- the best answer will balance impact, speed, risk, and effort
+
+## Key Question
+
+What response to "$title" still looks strong after the newly revealed constraints are taken seriously?
+EOF
+
+  cat > "$target_dir/03-context.md" <<EOF
+# Context
+
+## Background
+
+The meeting is starting from a problem statement rather than a full diagnosis. That means we should expect the framing to evolve. $(render_constraint_sentence)
+
+## Relevant Data
+
+- examples of when the problem is most visible
+- known causes versus suspected causes
+- who owns the levers to change the situation
+- what has already been tried or ruled out
+
+## Current Process
+
+- the problem shows up
+- the team reacts based on partial information
+- new constraints arrive as discussion continues
+- the draft must be updated quickly enough to keep the meeting moving
+
+## Known Constraints
+
+$(render_constraints)
+EOF
+
+  cat > "$target_dir/04-ideas.md" <<EOF
+# Ideas
+
+## Raw Ideas
+
+- clarify the smallest decision the meeting must make today
+- separate temporary relief from durable fixes
+- prioritize options that survive the current constraints
+- keep at least one low-risk fallback path alive
+
+## Promising Directions
+
+- one reversible move that buys clarity fast
+- one stronger move if the problem is more urgent than expected
+- one explicit fallback if constraints block the ideal answer
+EOF
+
+  cat > "$target_dir/05-research.md" <<EOF
+# Research
+
+## Findings
+
+- fast meetings benefit from updating one shared model instead of opening fresh notes each time
+- constraints are only useful when they change priorities, not when they are merely listed
+- early options should be compared on impact, speed, risk, and reversibility
+
+## Working Interpretation
+
+- the opening statement defines the direction
+- the constraints determine which options are actually viable
+- the best meeting output is usually a narrow next move, not a perfect long-term strategy
+
+## Open Questions
+
+- Which constraint is most likely to eliminate an otherwise good option?
+- What evidence would most quickly separate a good-enough action from a risky one?
+- What needs to be decided in the meeting versus handled afterward?
+EOF
+
+  cat > "$target_dir/06-experiments.md" <<EOF
+# Experiments
+
+## Scenario 1: Fast Temporary Relief
+
+Description:
+Choose the quickest reversible action that reduces pain now, even if it does not fully solve the root cause.
+
+## Scenario 2: Root Cause Push
+
+Description:
+Choose the action with the strongest long-term impact if the team can absorb more effort or change now.
+
+## Scenario 3: Constraint-First Compromise
+
+Description:
+Pick the option that fits the current constraints best, even if it gives up some ideal impact.
+
+## Scenario 4: Defer And Instrument
+
+Description:
+Delay a large change, gather the key missing evidence, and come back with a narrower decision.
+EOF
+
+  cat > "$target_dir/07-decision.md" <<EOF
+# Decision
+
+## Options
+
+- fast temporary relief
+- root cause push
+- constraint-first compromise
+- defer and instrument
+
+## Comparison
+
+| Option | Impact | Speed | Safety | Effort | Notes |
+|--------|--------|-------|--------|--------|-------|
+| Fast temporary relief | Medium | High | High | Low | Useful if the meeting needs immediate action |
+| Root cause push | High | Low | Medium | High | Strongest if resources and authority are available |
+| Constraint-first compromise | Medium | Medium | High | Medium | Often the most realistic in live meetings |
+| Defer and instrument | Low now | Medium | High | Low | Best when uncertainty is still too high |
+
+## Chosen Direction
+
+Draft recommendation: favor the option that still works cleanly after the current constraints are applied.
+
+## Why
+
+The most useful meeting decision is the one that remains credible as new facts arrive, not the one that looks best in a low-constraint fantasy.
+
+## Risks
+
+- the team may overweight the most recent constraint and ignore the core goal
+- temporary relief may become permanent drift
+- the group may defer too long if ownership stays vague
+EOF
+
+  cat > "$target_dir/08-next-steps.md" <<EOF
+# Next Steps
+
+## Immediate
+
+- confirm the one decision the meeting must make now
+- capture each new constraint in constraints.md
+- rerun the meeting generator after meaningful updates
+
+## Short Term
+
+- validate the chosen direction against real owners, timing, and effort
+- collect the one or two facts most likely to change the decision
+- document what would trigger a different path
+
+## Questions To Resolve
+
+- Which current assumption is weakest?
+- Which option fails first if another constraint appears?
+- What is good enough for today versus later?
+EOF
+}
+
+write_shopper_staffing_pack() {
+  cat > "$target_dir/00-next-step-prediction.md" <<EOF
+# Next Step Prediction
+
+## Best Guess
+
+The most useful first move for "$title" is to define a coverage strategy before debating hiring or broad operational changes.
+
+## Why This Is Probably First
+
+- meeting time is usually too short for perfect demand planning
+- the team needs an allocation logic before it needs a permanent answer
+- a clear triage model makes later constraints easier to absorb
+
+## Assumptions Behind This Guess
+
+- demand across stores is uneven
+- $staff_singular capacity is the binding constraint right now
+- not every store can be served equally under the current staffing level
+
+## What This Step Should Teach Us
+
+- which stores must be covered no matter what
+- which stores can tolerate reduced coverage
+- whether the real issue is headcount, scheduling, routing, productivity, or service policy
+EOF
+
+  cat > "$target_dir/01-data-needed.md" <<EOF
+# Data Needed
+
+## Demand Data
+
+- store-level order volume by hour and day
+- peak periods and store-specific spikes
+- backlog, lateness, or missed-service signals
+
+## Capacity Data
+
+- number of active $staff_plural by shift
+- productivity per $staff_singular
+- travel or handoff time between stores
+- absenteeism, attrition, or training gaps
+
+## Constraint Data
+
+$(render_constraints)
+
+## Questions To Fill In
+
+- Which stores are highest priority by revenue, SLA, strategic value, or customer risk?
+- Is the shortage constant or concentrated in specific windows?
+- Can staffing be reallocated faster than demand can be reshaped?
+- What service promises cannot be broken?
+EOF
+
+  cat > "$target_dir/02-problem.md" <<EOF
+# Problem
+
+## Problem
+
+We do not have enough $staff_plural to handle all stores at the desired level. The visible pain is undercoverage, but the real issue may be a mix of staffing shortage, poor allocation, demand concentration, weak prioritization, or service rules that assume more capacity than we actually have.
+
+## Goal
+
+Choose the best short-term and medium-term response so the available $staff_plural cover the most important work with acceptable service tradeoffs.
+
+## Constraints
+
+$(render_constraints)
+
+## Stakeholders
+
+- operations leaders responsible for coverage
+- $staff_plural and supervisors managing live execution
+- stores affected by reduced support
+- customers whose service quality depends on store coverage
+
+## Assumptions
+
+- current capacity cannot fully satisfy all store demand at once
+- some stores or tasks are more valuable to protect than others
+- the right answer may combine triage now with structural fixes later
+
+## Key Question
+
+How should we allocate limited $staff_singular capacity across stores so the business absorbs the smallest total damage under the current constraints?
+EOF
+
+  cat > "$target_dir/03-context.md" <<EOF
+# Context
+
+## Background
+
+A $staff_singular shortage across stores is rarely just a hiring problem. It is usually the result of demand variability, uneven store importance, scheduling friction, productivity differences, or service expectations that were designed for a different capacity level. $(render_constraint_sentence)
+
+## Relevant Data
+
+- stores with the highest business importance or strictest SLA
+- stores with flexible demand or lower penalty for reduced coverage
+- shift-level staffing patterns
+- current rules for reassignment, overtime, batching, or service reduction
+
+## Current Process
+
+- demand appears across multiple stores
+- $staff_singular capacity is spread or assigned using current rules
+- some stores become undercovered
+- the team reacts manually instead of using a stable triage model
+
+## Known Constraints
+
+$(render_constraints)
+EOF
+
+  cat > "$target_dir/04-ideas.md" <<EOF
+# Ideas
+
+## Raw Ideas
+
+- rank stores into must-cover, should-cover, and flex-cover tiers
+- reallocate $staff_plural by peak-hour demand instead of equal store treatment
+- reduce service scope temporarily at lower-priority stores
+- use overtime, shift swaps, or floaters for peak windows only
+- pause or delay low-value tasks that consume $staff_singular time
+- tighten routing, batching, or handoff rules to raise productivity
+- trigger hiring or contractor support only if the shortage persists beyond a short window
+
+## Promising Directions
+
+- explicit store prioritization with dynamic staffing allocation
+- productivity and scheduling fixes before broad structural investment
+- temporary service-level adjustments to protect the highest-value coverage
+EOF
+
+  cat > "$target_dir/05-research.md" <<EOF
+# Research
+
+## Findings
+
+- equal coverage is usually a bad default when capacity is constrained
+- the first decision should be who gets protected, not how to make the pain invisible
+- $staff_singular shortages can be reduced operationally through better prioritization even before headcount changes
+- service rules often hide avoidable work that can be cut during constrained periods
+
+## Working Interpretation
+
+- if the shortage is concentrated in peaks, scheduling and flex capacity matter most
+- if the shortage is broad all week, structural capacity or service redesign matters more
+- if all stores are treated as equal, the business likely absorbs more damage than necessary
+
+## Open Questions
+
+- Which stores create the highest downside if undercovered?
+- Which tasks can be reduced without unacceptable service damage?
+- Is the true bottleneck headcount, deployment, or policy?
+EOF
+
+  cat > "$target_dir/06-experiments.md" <<EOF
+# Experiments
+
+## Scenario 1: Tiered Store Coverage
+
+Description:
+Classify stores by priority and guarantee $staff_singular coverage for top-tier stores first.
+
+Pros:
+- protects the highest-value outcomes
+- simple enough to execute during a live shortage
+
+Cons:
+- lower-tier stores will feel the service reduction
+- requires agreement on prioritization logic
+
+## Scenario 2: Peak-Window Reallocation
+
+Description:
+Move $staff_plural toward the hours and stores with the largest demand spikes instead of keeping static assignments.
+
+Pros:
+- attacks the shortage where it hurts most
+- can outperform hiring in the very short term
+
+Cons:
+- may create instability for teams used to fixed assignments
+- depends on demand visibility and coordination
+
+## Scenario 3: Service Scope Reduction
+
+Description:
+Temporarily reduce lower-value tasks, speed targets, or coverage expectations at selected stores.
+
+Pros:
+- frees capacity immediately
+- can preserve service where it matters most
+
+Cons:
+- visible tradeoff to stores and customers
+- needs clear guardrails
+
+## Scenario 4: Structural Capacity Increase
+
+Description:
+Add headcount, contractors, overtime, or a standing flex pool if the shortage is persistent.
+
+Pros:
+- strongest long-term fix if the gap is real and durable
+- reduces repeated firefighting
+
+Cons:
+- slower and more expensive
+- may not help today
+EOF
+
+  cat > "$target_dir/07-decision.md" <<EOF
+# Decision
+
+## Options
+
+- tiered store coverage
+- peak-window reallocation
+- service scope reduction
+- structural capacity increase
+
+## Comparison
+
+| Option | Immediate relief | Business protection | Cost | Complexity | Notes |
+|--------|------------------|---------------------|------|------------|-------|
+| Tiered store coverage | High | High | Low | Medium | Best first move when priorities are clear |
+| Peak-window reallocation | High | Medium to High | Low | Medium to High | Strong if spikes drive the pain |
+| Service scope reduction | Medium to High | Medium | Low | Medium | Useful when lower-value work can be cut |
+| Structural capacity increase | Low now | High later | High | High | Important if the gap is persistent |
+
+## Chosen Direction
+
+Draft recommendation: start with tiered coverage and peak-window reallocation, then consider service-scope reduction or structural capacity increases if the shortage remains.
+
+## Why
+
+These options protect the most important stores first and create the fastest path to better outcomes without pretending every store can be handled equally.
+
+## Risks
+
+- store prioritization may be politically hard
+- frequent reassignment can hurt execution discipline
+- temporary reductions can become normalized if the root cause stays unaddressed
+EOF
+
+  cat > "$target_dir/08-next-steps.md" <<EOF
+# Next Steps
+
+## Immediate
+
+- define the store-priority tiers for today
+- identify the peak windows where $staff_singular shortage does the most damage
+- document each new meeting constraint in constraints.md
+
+## Short Term
+
+- test whether reallocation or scope reduction improves coverage at priority stores
+- decide what service tradeoffs are acceptable at lower-priority stores
+- quantify whether the remaining gap is temporary or structural
+
+## Questions To Resolve
+
+- What is the minimum acceptable coverage rule by store tier?
+- Which stores should never be allowed to fail?
+- At what point does temporary triage become evidence for adding capacity?
+EOF
+}
+
+case "$domain" in
+  shopper-staffing)
+    write_shopper_staffing_pack
+    ;;
+  *)
+    write_generic_pack
+    ;;
+esac
+
+echo "Meeting problem ready:"
+echo "  $target_dir"

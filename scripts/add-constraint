@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage:
+  scripts/add-constraint problems/YYYY-MM-DD-problem-title "constraint text"
+
+Purpose:
+  Append one new meeting constraint to constraints.md and regenerate the
+  numbered files so the problem pack reflects the latest discussion.
+EOF
+}
+
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+  usage
+  exit 0
+fi
+
+if [[ $# -lt 2 ]]; then
+  usage >&2
+  exit 1
+fi
+
+problem_dir="$1"
+shift
+constraint="$*"
+
+title_file="$problem_dir/.problem-title"
+constraints_file="$problem_dir/constraints.md"
+
+if [[ ! -d "$problem_dir" ]]; then
+  echo "Error: problem directory not found: $problem_dir" >&2
+  exit 1
+fi
+
+if [[ ! -f "$title_file" ]]; then
+  echo "Error: missing title file at $title_file. Use scripts/meeting-problem first." >&2
+  exit 1
+fi
+
+if [[ ! -f "$constraints_file" ]]; then
+  cat > "$constraints_file" <<'EOF'
+# Constraints
+EOF
+fi
+
+if grep -Fqx -- "- $constraint" "$constraints_file"; then
+  echo "Constraint already exists:"
+  echo "  $constraint"
+  exit 0
+fi
+
+if grep -Fqx -- "- none captured yet; add bullets here as the meeting continues" "$constraints_file"; then
+  perl -0pi -e 's/- none captured yet; add bullets here as the meeting continues\n?//' "$constraints_file"
+fi
+
+printf '%s\n' "- $constraint" >> "$constraints_file"
+
+title="$(cat "$title_file")"
+"$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/meeting-problem" --dir "$problem_dir" --title "$title" >/dev/null
+
+echo "Added constraint and refreshed meeting pack:"
+echo "  $constraint"
+echo "  $problem_dir"

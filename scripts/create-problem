@@ -1,0 +1,706 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage:
+  scripts/create-problem "problem name"
+  scripts/create-problem problem-name
+
+Creates:
+  problems/YYYY-MM-DD-problem-name
+
+Examples:
+  scripts/create-problem "asd"
+  scripts/create-problem "Investigate AWS cost"
+EOF
+}
+
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+  usage
+  exit 0
+fi
+
+if [[ $# -lt 1 ]]; then
+  usage >&2
+  exit 1
+fi
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TEMPLATES_DIR="$ROOT_DIR/templates"
+PROBLEMS_DIR="$ROOT_DIR/problems"
+
+raw_name="$*"
+slug="$(printf '%s' "$raw_name" \
+  | tr '[:upper:]' '[:lower:]' \
+  | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//; s/-+/-/g')"
+
+if [[ -z "$slug" ]]; then
+  echo "Error: problem name must contain letters or numbers." >&2
+  exit 1
+fi
+
+date_prefix="$(date +%F)"
+target_dir="$PROBLEMS_DIR/$date_prefix-$slug"
+
+write_next_step_prediction() {
+  local dir="$1"
+  local title="$2"
+
+  cat > "$dir/00-next-step-prediction.md" <<EOF
+# Next Step Prediction
+
+Use this file to predict the best immediate next step before collecting more data or refining the full problem statement.
+
+## Best Guess
+
+The most useful next step for "$title" is probably to choose one low-cost action that quickly increases clarity.
+
+## Why This Might Be The Next Step
+
+- early momentum matters when a problem still feels vague
+- a concrete next move is often easier than filling every blank first
+- the first step should reduce uncertainty, not pretend certainty already exists
+
+## Assumptions Behind The Guess
+
+- the problem is real enough to investigate now
+- we do not yet know enough to commit to a large solution
+- one small step can reveal which data matters most
+
+## What This Step Should Teach Us
+
+- whether the current understanding of "$title" is directionally correct
+- which missing facts are actually decision-relevant
+- whether the issue looks simpler or more complex after one concrete move
+
+## What Would Change The Next Step
+
+- new evidence that points to a different root cause
+- a hard constraint on time, money, or authority
+- a low-risk intervention that produces immediate clarity
+EOF
+}
+
+write_generic_draft() {
+  local dir="$1"
+  local title="$2"
+
+  write_next_step_prediction "$dir" "$title"
+
+  cat > "$dir/01-data-needed.md" <<EOF
+# Data Needed
+
+Use this file to capture the missing inputs needed to understand and solve the problem more confidently.
+
+## Problem Evidence
+
+- concrete examples of when "$title" happens
+- how often it happens
+- where it happens
+- who is affected most
+- how severe the impact is
+
+## Root Cause Data
+
+- what conditions seem to trigger the problem
+- what has already been tried
+- what changed before the problem started or worsened
+- whether the issue is constant or only appears at certain times
+
+## Stakeholder Data
+
+- who owns the decision to change the current situation
+- who is inconvenienced or harmed by the current state
+- who might resist a solution and why
+
+## Constraints
+
+- legal, budget, time, or operational limits
+- what cannot realistically be changed
+- how quickly a solution is needed
+
+## Success Criteria
+
+- what outcome would count as a successful fix
+- how success should be measured
+- what tradeoffs are acceptable
+
+## Questions To Fill In
+
+- What is the smallest version of the problem that can be observed and measured?
+- What are the most likely root causes?
+- Which fixes are low-cost and reversible?
+- Which fixes require permission from other people?
+EOF
+
+  cat > "$dir/02-problem.md" <<EOF
+# Problem
+
+## Problem
+
+We are dealing with "$title". The issue is real enough to deserve structured thinking, but the root cause, best response, and likely tradeoffs are not fully clear yet. We want to understand what is actually happening, what makes it persist, and which actions are most practical.
+
+## Goal
+
+Clarify the problem, identify the most likely causes, and choose a response that improves the situation with acceptable cost, risk, and effort.
+
+## Constraints
+
+- facts may still be incomplete
+- some possible solutions may depend on other people changing behavior
+- time, budget, or authority may be limited
+- the safest first move is usually a reversible one
+
+## Stakeholders
+
+- the person most affected by the problem
+- any person or group contributing to the problem
+- anyone with authority to approve or block a fix
+
+## Assumptions
+
+- the problem has a pattern and is not purely random
+- some causes will matter more than others
+- low-risk interventions should be tested before high-conflict or expensive ones
+
+## Key Question
+
+What is the most effective and practical way to reduce or resolve "$title" once the main causes and constraints are made clear?
+EOF
+
+  cat > "$dir/03-context.md" <<EOF
+# Context
+
+## Background
+
+This problem should not be solved by jumping straight to a favorite solution. First we need to separate symptoms, causes, and constraints. In many cases the visible issue is only the surface expression of incentives, habits, timing, environment, or missing communication.
+
+## Relevant Data
+
+- observable examples of the problem
+- timing, frequency, and severity
+- people, systems, or conditions involved
+- previous attempts to address it
+
+## Current Process
+
+- the problem happens
+- people react to it informally
+- there may be no shared rule or no effective enforcement
+- the issue repeats because the underlying condition remains unchanged
+
+## Known Constraints
+
+- the ideal solution may not be under direct control
+- evidence may be anecdotal at first
+- confrontation, escalation, or cost may create new risks
+EOF
+
+  cat > "$dir/04-ideas.md" <<EOF
+# Ideas
+
+## Raw Ideas
+
+- document the problem more clearly
+- identify the highest-confidence root cause
+- try the least disruptive fix first
+- separate immediate relief from long-term prevention
+- use escalation only if soft approaches fail
+
+## Promising Directions
+
+- evidence-first diagnosis
+- low-cost reversible interventions
+- escalation path if direct fixes do not work
+EOF
+
+  cat > "$dir/05-research.md" <<EOF
+# Research
+
+## Findings
+
+- the visible problem may not be the root problem
+- the best first move is usually to improve clarity before choosing a strong intervention
+- practical solutions should be ranked by expected impact, cost, conflict, and reversibility
+
+## Framework Notes
+
+### 5 Whys
+
+1. Why is the problem painful?
+Because it creates repeated negative impact.
+
+2. Why does that impact continue?
+Because the underlying cause has not been removed.
+
+3. Why has the cause not been removed?
+Because the true cause, owner, or constraint may still be unclear.
+
+4. Why is that unclear?
+Because observation is weak or the issue has been treated informally.
+
+5. Why does that matter?
+Because unclear diagnosis leads to weak or misdirected solutions.
+
+### First Principles
+
+- every recurring problem has a trigger, mechanism, and impact
+- evidence improves decision quality
+- reversible actions are usually best early
+- strong interventions are justified only after lower-cost options are tested or ruled out
+
+## Open Questions
+
+- Which cause is most likely?
+- Which fix is easiest to test?
+- What side effects would the likely fixes create?
+EOF
+
+  cat > "$dir/06-experiments.md" <<EOF
+# Experiments
+
+## Scenario 1: Observe And Clarify
+
+Description:
+Gather enough evidence to define the pattern more precisely before choosing a solution.
+
+Pros:
+- lowers the chance of solving the wrong problem
+- improves decision quality
+
+Cons:
+- may feel slower
+- does not provide immediate relief by itself
+
+## Scenario 2: Low-Risk Intervention
+
+Description:
+Try the simplest practical fix that is inexpensive, reversible, and unlikely to create conflict.
+
+Pros:
+- fast to try
+- low downside
+
+Cons:
+- may not solve the root cause fully
+- may need follow-up actions
+
+## Scenario 3: Escalated Response
+
+Description:
+Use formal authority, stronger enforcement, or larger investment if lighter actions fail.
+
+Pros:
+- may produce a clearer resolution
+- useful when cooperation is weak
+
+Cons:
+- higher conflict, cost, or complexity
+- harder to reverse
+EOF
+
+  cat > "$dir/07-decision.md" <<EOF
+# Decision
+
+## Options
+
+- observe and clarify
+- low-risk intervention
+- escalated response
+
+## Comparison
+
+| Option | Impact potential | Safety | Speed | Complexity | Total |
+|--------|------------------|--------|-------|------------|-------|
+| Observe and clarify | 3 | 5 | 2 | 5 | 15 |
+| Low-risk intervention | 4 | 4 | 4 | 4 | 16 |
+| Escalated response | 5 | 2 | 3 | 2 | 12 |
+
+## Chosen Direction
+
+Draft recommendation: start with a low-risk intervention supported by better observation, then escalate only if the issue continues.
+
+## Why
+
+This balances action with caution. It improves the odds of making progress without creating unnecessary cost or conflict too early.
+
+## Risks
+
+- evidence may remain incomplete
+- the low-risk fix may be too weak
+- escalation may still become necessary
+EOF
+
+  cat > "$dir/08-next-steps.md" <<EOF
+# Next Steps
+
+## Immediate
+
+- write down concrete examples of the problem
+- identify the most likely causes
+- choose one low-risk intervention to test first
+
+## Short Term
+
+- measure whether the first intervention changes outcomes
+- compare alternative fixes if the first attempt is weak
+- prepare an escalation path if the issue persists
+
+## Questions To Resolve
+
+- What result would count as good enough?
+- How much time or conflict is acceptable?
+- Who needs to be involved for a durable fix?
+EOF
+}
+
+write_noise_nuisance_draft() {
+  local dir="$1"
+  local title="$2"
+
+  write_next_step_prediction "$dir" "$title"
+
+  cat > "$dir/01-data-needed.md" <<EOF
+# Data Needed
+
+Use this file to list the missing facts that would make the noise problem easier to solve.
+
+## Noise Pattern
+
+- exact times the chicken is loud
+- how many days per week it happens
+- whether the noise is worst at dawn, daytime, or night
+- whether the noise is seasonal or constant
+
+## Source Details
+
+- whether the sound comes from one chicken or several
+- where the chicken is kept relative to your house
+- whether the owner is known
+- whether the owner seems aware of the problem
+
+## Impact Data
+
+- sleep disruption
+- work or concentration impact
+- whether other neighbors are also affected
+- whether the problem is mild annoyance or severe nuisance
+
+## Rules And Levers
+
+- neighborhood rules, landlord rules, HOA rules, or local ordinances
+- whether roosters are allowed in the area
+- whether there are quiet-hour rules
+- what complaint or mediation paths exist
+
+## Questions To Fill In
+
+- Is this mostly a rooster-at-dawn problem or an all-day noise problem?
+- Can the issue likely be solved by conversation alone?
+- Is there enough evidence to justify escalation if needed?
+- What is the lowest-conflict path with a realistic chance of success?
+EOF
+
+  cat > "$dir/02-problem.md" <<EOF
+# Problem
+
+## Problem
+
+There is a chicken in the neighborhood that is loud enough to create ongoing disturbance. The problem may be an early-morning rooster, poor containment, close proximity to homes, or an owner who does not realize how disruptive the noise is. We want a practical way to reduce the noise without creating more conflict than necessary.
+
+## Goal
+
+Reduce the neighborhood noise to a tolerable level, ideally through the lowest-conflict fix that actually works.
+
+## Constraints
+
+- the chicken is on someone else's property
+- direct control over the source is limited
+- escalation can damage neighbor relationships
+- local rules may be unclear or unevenly enforced
+- the best solution may depend on time of day and severity
+
+## Stakeholders
+
+- you and anyone in your home affected by the noise
+- the chicken owner
+- nearby neighbors who may also be affected
+- landlord, HOA, building management, or local authorities if escalation becomes necessary
+
+## Assumptions
+
+- the noise is recurring rather than one-time
+- the owner may not fully understand the impact
+- a soft approach is worth trying before formal complaints if the situation feels safe
+- if the noise is severe and persistent, evidence and escalation may become necessary
+
+## Key Question
+
+What is the most effective low-conflict way to reduce the loud chicken noise, and when should the response shift from polite resolution to formal escalation?
+EOF
+
+  cat > "$dir/03-context.md" <<EOF
+# Context
+
+## Background
+
+Neighborhood noise problems are usually not solved by arguing about annoyance alone. They are solved by understanding the pattern, identifying the real source, and choosing the right leverage point. With chickens, the root issue is often a rooster crowing at dawn, poor coop placement, weak sound buffering, or an owner who has normalized the noise.
+
+## Relevant Data
+
+Key facts that matter:
+
+- early-morning noise is usually more disruptive than daytime noise
+- a rooster is often much louder and more frequent than hens
+- the closer the coop is to bedroom windows or shared walls, the worse the impact
+- owners may respond better to specific evidence than to vague complaints
+
+Likely leverage points:
+
+- polite conversation with specific examples
+- moving the coop farther from homes
+- improving enclosure design or sound dampening
+- rehoming or removing a rooster if rules or tolerance do not allow it
+- using HOA, landlord, or local code channels if informal resolution fails
+
+## Current Process
+
+- the chicken makes noise
+- neighbors are disturbed
+- the disturbance repeats because the source conditions stay the same
+- frustration grows if no one takes ownership
+
+## Known Constraints
+
+- you may not know the owner well
+- some neighborhoods tolerate hens but not roosters
+- enforcement may require evidence, dates, and times
+- even a justified complaint can create social tension
+EOF
+
+  cat > "$dir/04-ideas.md" <<EOF
+# Ideas
+
+## Raw Ideas
+
+- log the noise times for one to two weeks
+- confirm whether it is a rooster or hens
+- talk to the owner calmly with concrete examples
+- ask whether the coop can be moved or buffered
+- see whether other neighbors are affected
+- check HOA, landlord, or city rules on chickens and noise
+- escalate only if conversation fails or the noise is severe
+
+## Promising Directions
+
+- evidence plus polite direct conversation
+- physical mitigation at the source such as coop placement or sound buffering
+- rule-based escalation if the owner is uncooperative
+EOF
+
+  cat > "$dir/05-research.md" <<EOF
+# Research
+
+## Findings
+
+- The problem is probably not "a chicken" in the abstract; it is repeated noise from a specific bird, location, and time pattern
+- If the bird is a rooster, the solution path may be much simpler because roosters are often the main source of disruptive crowing
+- The best first move is usually evidence plus a calm direct request, not immediate escalation
+- Physical changes at the source may solve the issue with less conflict than a formal complaint
+- Escalation is most justified when the noise is persistent, clearly documented, and the owner does not cooperate
+
+## Framework Notes
+
+### 5 Whys
+
+1. Why is the neighborhood disturbed?
+Because a chicken is making loud repeated noise.
+
+2. Why does the noise continue?
+Because the source has not been changed or contained.
+
+3. Why has it not been changed?
+Because the owner may not know, may not care, or may not have been asked clearly.
+
+4. Why does that matter?
+Because the right fix depends on whether the problem is awareness, willingness, or regulation.
+
+5. Why is diagnosis important?
+Because polite conversation works for awareness problems, but documented escalation is better for persistent non-cooperation.
+
+### First Principles
+
+- recurring noise problems need source control, not just coping
+- early-morning noise carries higher practical harm because it disrupts sleep
+- the cheapest durable fix is often at the source: relocation, enclosure changes, or removal of the loud bird
+- strong escalation works best when facts are specific and documented
+
+## Open Questions
+
+- Is the loud bird a rooster?
+- How often and how early does the noise happen?
+- Is the owner reachable and likely to be cooperative?
+- What rules apply in this neighborhood?
+EOF
+
+  cat > "$dir/06-experiments.md" <<EOF
+# Experiments
+
+## Scenario 1: Personal Coping Only
+
+Description:
+Do nothing at the source and instead rely on earplugs, white noise, or closing windows.
+
+Pros:
+- no confrontation
+- immediate self-controlled action
+
+Cons:
+- does not solve the root problem
+- may be inadequate if the noise is severe
+
+## Scenario 2: Polite Direct Conversation
+
+Description:
+Approach the owner calmly with specific dates and times, explain the impact, and ask for practical changes.
+
+Pros:
+- low cost
+- preserves the best chance of a cooperative solution
+
+Cons:
+- may not work if the owner is dismissive
+- may feel uncomfortable
+
+## Scenario 3: Source Mitigation
+
+Description:
+Ask for source-level changes such as moving the coop, adding buffering, improving enclosure design, or separating or rehoming the loud bird.
+
+Pros:
+- targets the root cause
+- can reduce noise without formal conflict
+
+Cons:
+- depends on owner effort and willingness
+- some mitigations may cost money
+
+## Scenario 4: Formal Escalation
+
+Description:
+Use landlord, HOA, property management, or local code enforcement after documenting the pattern and trying a soft approach when appropriate.
+
+Pros:
+- strongest path if cooperation fails
+- may create enforceable pressure
+
+Cons:
+- highest conflict
+- may take time and require evidence
+
+## Scenario 5: Hybrid Path
+
+Description:
+Document the noise, confirm the likely source, try a calm direct request first, and escalate only if the owner does not act.
+
+Pros:
+- balanced and practical
+- strongest mix of fairness, evidence, and effectiveness
+
+Cons:
+- slower than jumping straight to a complaint
+- still depends on local rules and follow-through
+EOF
+
+  cat > "$dir/07-decision.md" <<EOF
+# Decision
+
+## Options
+
+- personal coping only
+- polite direct conversation
+- source mitigation
+- formal escalation
+- hybrid path
+
+## Comparison
+
+| Option | Likely effectiveness | Conflict risk | Speed | Durability | Total |
+|--------|----------------------|---------------|-------|------------|-------|
+| Personal coping only | 1 | 5 | 5 | 1 | 12 |
+| Polite direct conversation | 3 | 4 | 4 | 3 | 14 |
+| Source mitigation | 4 | 3 | 3 | 5 | 15 |
+| Formal escalation | 5 | 1 | 2 | 4 | 12 |
+| Hybrid path | 5 | 3 | 4 | 5 | 17 |
+
+## Chosen Direction
+
+Draft recommendation: use a hybrid path. Document the noise pattern, confirm the likely source, make a calm direct request for source-level mitigation, and escalate only if the problem remains unresolved.
+
+## Why
+
+This approach gives the owner a fair chance to fix the issue while still protecting your ability to escalate with evidence if needed. It aims at the root cause instead of treating the problem as something you simply have to tolerate.
+
+## Risks
+
+- the owner may become defensive
+- evidence may be incomplete if logging is too short
+- local rules may be vague or weakly enforced
+- the fastest low-conflict fix may still fail, requiring escalation later
+EOF
+
+  cat > "$dir/08-next-steps.md" <<EOF
+# Next Steps
+
+## Immediate
+
+- log the noise for 7 to 14 days with dates, times, and severity
+- confirm which property and which bird is responsible
+- check whether roosters or nuisance noise are restricted where you live
+
+## Short Term
+
+- talk to the owner calmly with specific examples
+- ask for one or more source-level changes such as coop relocation or buffering
+- if needed, coordinate with other affected neighbors so the complaint is not only anecdotal
+
+## Questions To Resolve
+
+- Is the noise severe enough to justify formal action soon?
+- Is the owner likely to be cooperative?
+- Which escalation path is strongest here: landlord, HOA, or city code enforcement?
+EOF
+}
+
+write_problem_draft() {
+  local dir="$1"
+  local title="$2"
+  local normalized
+
+  normalized="$(printf '%s' "$title" | tr '[:upper:]' '[:lower:]')"
+
+  if [[ "$normalized" == *"chicken"* || "$normalized" == *"rooster"* || "$normalized" == *"noise"* || "$normalized" == *"loud"* || "$normalized" == *"crow"* || "$normalized" == *"crowing"* ]]; then
+    write_noise_nuisance_draft "$dir" "$title"
+  else
+    write_generic_draft "$dir" "$title"
+  fi
+}
+
+if [[ ! -d "$TEMPLATES_DIR" ]]; then
+  echo "Error: templates directory not found at $TEMPLATES_DIR" >&2
+  exit 1
+fi
+
+if [[ -e "$target_dir" ]]; then
+  echo "Error: target already exists: $target_dir" >&2
+  exit 1
+fi
+
+mkdir -p "$target_dir"
+cp -R "$TEMPLATES_DIR"/. "$target_dir"/
+write_problem_draft "$target_dir" "$raw_name"
+
+echo "Created problem scaffold:"
+echo "  $target_dir"
