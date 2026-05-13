@@ -1,69 +1,74 @@
 # Brainstorming Workspace
 
-This workspace is organized to help turn messy ideas into clear decisions.
+This repository provides a lightweight operating system for turning ambiguous problems into structured discussion, clearer decisions, and documented next steps.
 
-## Structure
+It is designed for fast-moving working sessions where the team needs to capture context, surface constraints, compare options, and leave with a practical direction.
 
-- `inbox/`: quick capture for rough thoughts, links, and unfinished ideas
-- `problems/`: one folder per problem being explored
-- `frameworks/`: reusable thinking frameworks
-- `notes/`: general notes and research not tied to a single problem
-- `decisions/`: final decisions and their rationale
-- `templates/`: starter files for new problems
-- `archive/`: completed or inactive problems
+## Purpose
 
-## Suggested Workflow
+- capture rough ideas before they are fully formed
+- structure active problems into reusable decision packs
+- support meetings with live-updating constraints and draft recommendations
+- preserve the reasoning behind decisions for future reference
 
-1. Capture raw thoughts in `inbox/`
-2. Create a problem folder with `scripts/create-problem "problem name"`
-3. Use files from `templates/` and `frameworks/`
-4. Record the chosen answer in `decisions/`
-5. Move finished work into `archive/`
+## Repository Structure
 
-## Create A Problem
+- `inbox/`: quick capture for unfinished thoughts, links, and raw inputs
+- `problems/`: active problem folders, one per topic under exploration
+- `frameworks/`: reusable thinking frameworks and analysis tools
+- `notes/`: general research and reference material not tied to one problem
+- `decisions/`: final decisions and supporting rationale
+- `templates/`: starter files used to scaffold new problem packs
+- `archive/`: completed or inactive problem folders
 
-Run:
+## Standard Workflow
+
+1. Capture rough inputs in `inbox/`.
+2. Create a new problem workspace with `scripts/create-problem "problem name"`.
+3. Use the files in `templates/` and `frameworks/` to structure the analysis.
+4. Record the final direction in `decisions/`.
+5. Move inactive work to `archive/` when it is no longer active.
+
+## Creating A Problem
+
+Create a dated problem scaffold with:
 
 ```bash
-scripts/create-problem "kenapa saya selalu lapar"
+scripts/create-problem "Investigate conversion rate drop"
 ```
 
-This creates a dated scaffold like:
+This generates a folder such as:
 
 ```text
-problems/2026-05-14-asd/
+problems/2026-05-14-investigate-conversion-rate-drop/
 ```
 
 ## Meeting Workflow
 
-When a meeting starts with a rough problem and you want a full first-pass pack immediately, use:
+When a meeting starts with an incomplete problem statement and you want a full working pack immediately, use:
 
 ```bash
-scripts/meeting-problem "Not enough shopper to handle all stores"
+scripts/meeting-problem "Not enough dedicated drivers to cover all stores"
 ```
 
-This creates the problem folder and drafts every numbered file from `00` to `08`, plus a `constraints.md` file for live updates.
+This creates the problem directory and drafts the full numbered pack from `00` through `08`, along with a `constraints.md` file for live updates during the discussion.
 
-As the meeting continues, add each new constraint and regenerate everything:
+As new facts or constraints emerge, append them and regenerate the pack:
 
 ```bash
-scripts/add-constraint problems/2026-05-14-not-enough-shopper-to-handle-all-stores "Top 20 stores must stay covered"
-scripts/add-constraint problems/2026-05-14-not-enough-shopper-to-handle-all-stores "No extra hiring this month"
+scripts/add-constraint problems/2026-05-14-not-enough-dedicated-drivers-to-cover-all-stores "Top 20 stores must remain covered"
+scripts/add-constraint problems/2026-05-14-not-enough-dedicated-drivers-to-cover-all-stores "No additional hiring this month"
 ```
 
-You can also edit `constraints.md` directly and rerun:
+You can also edit `constraints.md` directly and rerun the generator:
 
 ```bash
-scripts/meeting-problem --dir problems/2026-05-14-not-enough-shopper-to-handle-all-stores
+scripts/meeting-problem --dir problems/2026-05-14-not-enough-dedicated-drivers-to-cover-all-stores
 ```
 
-## Current Example
+## Problem Pack Reading Order
 
-See `problems/2026-05-14-shopper-allocation-across-stores/` for a working example.
-
-## Reading Order For A Problem
-
-Read the numbered files in this order:
+Review each problem pack in the following order:
 
 1. `00-next-step-prediction.md`
 2. `01-data-needed.md`
@@ -75,6 +80,9 @@ Read the numbered files in this order:
 8. `07-decision.md`
 9. `08-next-steps.md`
 
-Each problem folder can also include:
+Each problem folder may also include an `assets/` directory for spreadsheets, exports, images, CSVs, and other supporting materials.
 
-- `assets/`: CSV files, images, spreadsheets, exports, and other supporting data
+## Notes
+
+- `problems/` is ignored by git in this repository, which allows active working packs to remain local by default.
+- The repository is intended to support iterative thinking. Early drafts do not need to be perfect to be useful.
